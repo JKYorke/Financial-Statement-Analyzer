@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Financial statement analyzer — prototype</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root {
+    --bg: #F6F5F2; --panel: #FFFFFF; --border: #DEDBD3; --border-strong: #C7C3B8;
+    --ink: #1F1D1A; --ink-secondary: #635E54;
+    --accent: #0F6E56; --accent-bg: #E1F5EE;
+    --warn: #854F0B; --warn-bg: #FAEEDA;
+    --danger: #A32D2D; --danger-bg: #FCEBEB;
+    --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 2.5rem 1.5rem; }
+  .wrap { max-width: 1020px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-secondary); margin: 0 0 10px; }
+  .sub { color: var(--ink-secondary); font-size: 14px; margin: 0 0 24px; line-height: 1.5; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; margin-bottom: 1.25rem; overflow-x: auto; }
+  .panel h2 { font-size: 14px; font-weight: 600; margin: 0 0 14px; }
+  .dropzone { border: 1.5px dashed var(--border-strong); border-radius: 10px; padding: 1.75rem 1rem; text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-bg); }
+  .dropzone p { margin: 0; font-size: 14px; color: var(--ink-secondary); }
+  input[type=file] { display: none; }
+  .filename { font-family: var(--mono); font-size: 12px; color: var(--accent); margin-top: 10px; }
+  table.fields { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 760px; }
+  table.fields th { text-align: right; font-size: 11px; color: var(--ink-secondary); font-weight: 500; padding: 0 4px 8px; }
+  table.fields th.lbl { text-align: left; }
+  table.fields td { padding: 4px; border-top: 1px solid var(--border); vertical-align: middle; }
+  table.fields td.label { color: var(--ink-secondary); font-size: 12.5px; white-space: nowrap; }
+  table.fields input { width: 100px; padding: 5px 6px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 12px; font-family: var(--mono); text-align: right; }
+  .section-row td { padding-top: 14px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-secondary); border-top: none; }
+  .match-tag { font-family: var(--mono); font-size: 9px; letter-spacing: 0.02em; padding: 1px 5px; border-radius: 4px; margin-left: 4px; white-space: nowrap; }
+  .match-auto { background: var(--accent-bg); color: var(--accent); }
+  .match-none { background: #EEEDE8; color: var(--ink-secondary); }
+  button.run { width: 100%; padding: 12px; margin-top: 16px; background: var(--ink); color: #fff; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+  button.run:hover { background: #000; }
+  .cat-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-secondary); margin: 20px 0 8px; }
+  .cat-title:first-child { margin-top: 0; }
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 6px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card .l { font-size: 12px; color: var(--ink-secondary); margin: 0 0 4px; }
+  .card .v { font-size: 20px; font-weight: 600; margin: 0 0 8px; font-family: var(--mono); }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 9px; border-radius: 5px; }
+  .tag.success { background: var(--accent-bg); color: var(--accent); }
+  .tag.warning { background: var(--warn-bg); color: var(--warn); }
+  .tag.danger { background: var(--danger-bg); color: var(--danger); }
+  .verdict { padding: 14px 16px; border-radius: 10px; font-size: 14px; font-weight: 500; margin-top: 18px; }
+  .verdict.success { background: var(--accent-bg); color: var(--accent); }
+  .verdict.warning { background: var(--warn-bg); color: var(--warn); }
+  .verdict.danger { background: var(--danger-bg); color: var(--danger); }
+  .note { font-size: 12px; color: var(--ink-secondary); margin-top: 10px; line-height: 1.5; }
+  .hidden { display: none; }
+  table.analysis { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 700px; }
+  table.analysis th { text-align: right; font-size: 11px; color: var(--ink-secondary); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--border-strong); }
+  table.analysis th.lbl { text-align: left; }
+  table.analysis td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); font-family: var(--mono); }
+  table.analysis td.label { text-align: left; color: var(--ink-secondary); font-family: -apple-system, sans-serif; white-space: nowrap; }
+  table.analysis tr.subtotal td { font-weight: 600; color: var(--ink); border-top: 1px solid var(--border-strong); }
+  .delta-up { color: var(--accent); }
+  .delta-down { color: var(--danger); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .chart-box { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; }
+  .chart-box p { font-size: 12px; font-weight: 600; margin: 0 0 8px; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.03em; }
+  .chart-box canvas { max-height: 200px; }
+  .commentary { font-size: 13px; line-height: 1.6; }
+  .commentary li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Prototype — credit review tooling</p>
+  <h1>Financial statement analyzer</h1>
+  <p class="sub">Matches the bank's Ratio Analysis template across up to five fiscal years, then runs horizontal analysis (year-on-year % change), vertical analysis (common-size statements), the full ratio suite, and trend charts.</p>
+
+  <div class="panel">
+    <h2>Upload a statement</h2>
+    <div class="dropzone" id="dropzone">
+      <p><strong>Click to upload</strong> or drag a file here</p>
+      <p style="margin-top:6px;">.xlsx, .xls, .csv, or .pdf — fills the most recent year column (FY5); enter earlier years manually</p>
+      <div class="filename" id="filename"></div>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.pdf">
+  </div>
+
+  <div class="panel">
+    <h2>Financials (GH¢)</h2>
+    <table class="fields" id="fieldsTable"></table>
+    <button class="run" id="runBtn">Run analysis</button>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<script>
+const YEARS = ['FY1','FY2','FY3','FY4','FY5'];
+
+const GROUPS = [
+  { title: 'Income statement', fields: [
+    { key: 'earnings', label: 'Earnings (revenue)', patterns: ['earnings','revenue','turnover','net sales','total sales'] },
+    { key: 'cogs', label: 'Cost of earnings', patterns: ['cost of earnings','cost of goods sold','cogs','cost of sales'] },
+    { key: 'ga', label: 'General & admin. exp.', patterns: ['general & admin','general and admin','g&a','admin expenses'] },
+    { key: 'finance', label: 'Finance cost', patterns: ['finance cost','interest expense','finance costs'] },
+    { key: 'depr', label: 'Depreciation', patterns: ['depreciation'] },
+    { key: 'other_income', label: 'Other income', patterns: ['other income'] },
+    { key: 'tax', label: 'Taxation', patterns: ['taxation','tax expense','income tax'] },
+    { key: 'family_cost', label: 'Family cost (expenses)', patterns: ['family cost'] },
+  ]},
+  { title: 'Balance sheet — assets', fields: [
+    { key: 'fixed_assets', label: 'Total fixed assets', patterns: ['total fixed assets','property plant','fixed assets'] },
+    { key: 'cash', label: 'Cash and cash equivalent', patterns: ['cash and cash equivalent','cash equivalents','cash on hand'] },
+    { key: 'receivables', label: 'Accounts receivable', patterns: ['accounts receivable','trade receivable','debtors'] },
+    { key: 'inventory', label: 'Inventory', patterns: ['inventory','stock'] },
+    { key: 'prepay', label: 'Prepayments', patterns: ['prepayments','prepaid'] },
+    { key: 'current_assets', label: 'Total current assets', patterns: ['total current assets'] },
+    { key: 'total_assets', label: 'Total assets', patterns: ['total assets'] },
+  ]},
+  { title: 'Balance sheet — liabilities & equity', fields: [
+    { key: 'payables', label: 'Accounts payable', patterns: ['accounts payable','trade payable','creditors'] },
+    { key: 'current_liab', label: 'Total current liabilities', patterns: ['total current liabilities'] },
+    { key: 'lt_loans', label: 'Long term loans and liabilities', patterns: ['long term loan','long-term loan','long term liabilities'] },
+    { key: 'net_worth', label: 'Net worth (equity)', patterns: ["net worth","shareholders' equity",'shareholders equity','total equity'] },
+  ]},
+];
+const ALL_FIELDS = GROUPS.flatMap(g => g.fields);
+
+function normalize(s){ return String(s||'').toLowerCase().replace(/[^a-z ]/g,'').trim(); }
+function parseNumber(v){
+  if (typeof v === 'number') return v;
+  if (!v) return null;
+  let neg = /\(.*\)/.test(String(v));
+  let s = String(v).replace(/[,()]/g,'').replace(/\s/g,'');
+  let n = parseFloat(s);
+  if (isNaN(n)) return null;
+  return neg ? -n : n;
+}
+function rowsFromSheet(rows){
+  const found = {};
+  rows.forEach(row => {
+    const cells = row.map(c => c);
+    for (let i = 0; i < cells.length; i++){
+      const norm = normalize(cells[i]);
+      if (!norm) continue;
+      ALL_FIELDS.forEach(f => {
+        if (found[f.key]) return;
+        if (f.patterns.some(p => norm.includes(p))){
+          for (let j = i+1; j < cells.length; j++){
+            const num = parseNumber(cells[j]);
+            if (num !== null){ found[f.key] = num; break; }
+          }
+        }
+      });
+    }
+  });
+  return found;
+}
+
+function renderFields(found){
+  const table = document.getElementById('fieldsTable');
+  let html = '<tr><th class="lbl"></th>' + YEARS.map(y=>'<th>'+y+'</th>').join('') + '</tr>';
+  GROUPS.forEach(g => {
+    html += '<tr class="section-row"><td colspan="' + (YEARS.length+1) + '">' + g.title + '</td></tr>';
+    g.fields.forEach(f => {
+      const val = found[f.key];
+      const tagClass = val !== undefined ? 'match-auto' : 'match-none';
+      const tagText = val !== undefined ? 'auto' : '';
+      html += '<tr><td class="label">' + f.label + (val!==undefined?'<span class="match-tag '+tagClass+'">'+tagText+'</span>':'') + '</td>';
+      YEARS.forEach((y, idx) => {
+        const isLast = idx === YEARS.length - 1;
+        const prefill = (isLast && val !== undefined) ? val : '';
+        html += '<td><input type="number" id="y' + idx + '_' + f.key + '" value="' + prefill + '"></td>';
+      });
+      html += '</tr>';
+    });
+  });
+  table.innerHTML = html;
+  document.getElementById('results').innerHTML = '';
+}
+
+function handleWorkbookRows(rows){ renderFields(rowsFromSheet(rows)); }
+
+if (window.pdfjsLib){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+async function extractPdfRows(arrayBuffer){
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const lines = [];
+  for (let p = 1; p <= pdf.numPages; p++){
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const rows = {};
+    content.items.forEach(item => {
+      const y = Math.round(item.transform[5] / 3) * 3; // bucket nearby baselines together
+      if (!rows[y]) rows[y] = [];
+      rows[y].push({ x: item.transform[4], str: item.str });
+    });
+    Object.keys(rows).sort((a,b) => b - a).forEach(y => {
+      const sorted = rows[y].sort((a,b) => a.x - b.x);
+      lines.push(sorted.map(i => i.str));
+    });
+  }
+  return lines;
+}
+
+function handleFile(file){
+  document.getElementById('filename').textContent = file.name;
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (ext === 'csv'){
+    Papa.parse(file, { complete: (res) => handleWorkbookRows(res.data) });
+  } else if (ext === 'pdf'){
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const rows = await extractPdfRows(e.target.result);
+        handleWorkbookRows(rows);
+      } catch (err){
+        document.getElementById('filename').textContent = file.name + ' — could not read this PDF (likely a scanned image, not text)';
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+      handleWorkbookRows(rows);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+}
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+['dragover','dragenter'].forEach(evt => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add('drag'); }));
+['dragleave','drop'].forEach(evt => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+dropzone.addEventListener('drop', (e) => { if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+renderFields({});
+
+function fmt(n){ return Number.isFinite(n) ? n.toFixed(2) : '—'; }
+function fmtDays(n){ return Number.isFinite(n) ? Math.round(n) + 'd' : '—'; }
+function pct(n){ return Number.isFinite(n) ? (n*100).toFixed(1)+'%' : '—'; }
+function money(n){ return Number.isFinite(n) ? n.toLocaleString(undefined,{maximumFractionDigits:0}) : '—'; }
+function tierClass(val, good, warn, higherIsBetter){
+  if (!Number.isFinite(val)) return 'warning';
+  if (higherIsBetter){ if (val >= good) return 'success'; if (val >= warn) return 'warning'; return 'danger'; }
+  return val <= good ? 'success' : val <= warn ? 'warning' : 'danger';
+}
+function card(label, value, tier, note){
+  return '<div class="card"><p class="l">'+label+'</p><p class="v">'+value+'</p><span class="tag '+tier+'">'+note+'</span></div>';
+}
+function deltaSpan(pctVal){
+  if (!Number.isFinite(pctVal)) return '<td>—</td>';
+  const cls = pctVal >= 0 ? 'delta-up' : 'delta-down';
+  const arrow = pctVal >= 0 ? '▲' : '▼';
+  return '<td class="' + cls + '">' + arrow + ' ' + Math.abs(pctVal*100).toFixed(1) + '%</td>';
+}
+let charts = [];
+function destroyCharts(){ charts.forEach(c => c.destroy()); charts = []; }
+function lineChart(canvasId, labels, datasets){
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const ch = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
+      scales: { y: { ticks: { font: { size: 10 } } }, x: { ticks: { font: { size: 10 } } } }
+    }
+  });
+  charts.push(ch);
+}
+
+document.getElementById('runBtn').addEventListener('click', () => {
+  const val = (idx, k) => parseFloat(document.getElementById('y'+idx+'_'+k).value) || 0;
+
+  const Y = YEARS.map((_, idx) => {
+    const earnings = val(idx,'earnings'), cogs = val(idx,'cogs'), ga = val(idx,'ga'), finance = val(idx,'finance'), depr = val(idx,'depr');
+    const otherInc = val(idx,'other_income'), tax = val(idx,'tax'), familyCost = val(idx,'family_cost');
+    const fixedAssets = val(idx,'fixed_assets'), cash = val(idx,'cash'), receivables = val(idx,'receivables'), inventory = val(idx,'inventory'), prepay = val(idx,'prepay');
+    let currentAssets = val(idx,'current_assets'); if (!currentAssets) currentAssets = cash+receivables+inventory+prepay;
+    let totalAssets = val(idx,'total_assets'); if (!totalAssets) totalAssets = fixedAssets+currentAssets;
+    const payables = val(idx,'payables'), currentLiab = val(idx,'current_liab'), ltLoans = val(idx,'lt_loans'), netWorth = val(idx,'net_worth');
+    const totalLiab = currentLiab + ltLoans;
+
+    const grossProfit = earnings - cogs;
+    const netOpProfit = grossProfit - ga - finance - depr;
+    const netProfit = netOpProfit + otherInc - tax - familyCost;
+
+    return { earnings, cogs, ga, finance, depr, otherInc, tax, familyCost, grossProfit, netOpProfit, netProfit,
+      fixedAssets, currentAssets, totalAssets, payables, currentLiab, ltLoans, totalLiab, netWorth };
+  });
+
+  const hasData = Y.some(y => y.earnings || y.totalAssets);
+  if (!hasData){ document.getElementById('results').innerHTML = '<p class="note">Enter at least one year of figures to run the analysis.</p>'; return; }
+
+  // ---- Ratios per year ----
+  const R = Y.map((y, i) => {
+    const currentRatio = y.currentLiab > 0 ? y.currentAssets / y.currentLiab : NaN;
+    const acidRatio = y.currentLiab > 0 ? (y.currentAssets - val(i,'inventory')) / y.currentLiab : NaN;
+    const nwc = y.currentAssets - y.currentLiab;
+    const debtorsDays = y.earnings > 0 ? (val(i,'receivables') / y.earnings) * 365 : NaN;
+    const creditorsDays = y.cogs > 0 ? (y.payables / y.cogs) * 365 : NaN;
+    const inventoryDays = y.cogs > 0 ? (val(i,'inventory') / y.cogs) * 365 : NaN;
+    const ccc = [debtorsDays, inventoryDays, creditorsDays].every(Number.isFinite) ? debtorsDays + inventoryDays - creditorsDays : NaN;
+    const debtRatio = y.totalAssets > 0 ? y.totalLiab / y.totalAssets : NaN;
+    const debtEquity = y.netWorth > 0 ? y.totalLiab / y.netWorth : NaN;
+    const interestCover = y.finance > 0 ? (y.netOpProfit + y.otherInc) / y.finance : NaN;
+    const prior = i > 0 ? Y[i-1] : null;
+    const salesGrowth = prior && prior.earnings > 0 ? (y.earnings - prior.earnings) / prior.earnings : NaN;
+    const netMargin = y.earnings > 0 ? y.netProfit / y.earnings : NaN;
+    return { currentRatio, acidRatio, nwc, debtorsDays, creditorsDays, inventoryDays, ccc, debtRatio, debtEquity, interestCover, salesGrowth, netMargin };
+  });
+  const last = R[R.length-1];
+
+  const crTier = tierClass(last.currentRatio, 1.5, 1.0, true);
+  const acidTier = tierClass(last.acidRatio, 1.0, 0.7, true);
+  const debtRatioTier = tierClass(last.debtRatio, 0.5, 0.7, false);
+  const deTier = tierClass(last.debtEquity, 1.0, 2.0, false);
+  const covTier = tierClass(last.interestCover, 3, 1.5, true);
+  const marginTier = tierClass(last.netMargin, 0.10, 0.03, true);
+  const cccTier = tierClass(last.ccc, 30, 90, false);
+  const growthTier = tierClass(last.salesGrowth, 0.05, 0, true);
+
+  const cardsHtml =
+    '<div class="cat-title">Liquidity ratios (latest year)</div><div class="cards">' +
+      card('Current ratio', fmt(last.currentRatio), crTier, crTier==='success'?'Healthy':crTier==='warning'?'Tight':'At risk') +
+      card('Acid ratio', fmt(last.acidRatio), acidTier, acidTier==='success'?'Healthy':acidTier==='warning'?'Tight':'At risk') +
+      card('Net working capital', 'GH¢ ' + money(last.nwc), last.nwc>=0?'success':'danger', last.nwc>=0?'Positive':'Negative') +
+    '</div>' +
+    '<div class="cat-title">Efficiency ratios (latest year)</div><div class="cards">' +
+      card('Debtors days', fmtDays(last.debtorsDays), 'warning', 'Collection period') +
+      card('Creditors days', fmtDays(last.creditorsDays), 'warning', 'Payment period') +
+      card('Inventory days', fmtDays(last.inventoryDays), 'warning', 'Holding period') +
+      card('Cash conversion cycle', fmtDays(last.ccc), cccTier, cccTier==='success'?'Fast cycle':cccTier==='warning'?'Moderate':'Slow cycle') +
+    '</div>' +
+    '<div class="cat-title">Debt and gearing (latest year)</div><div class="cards">' +
+      card('Debt ratio', fmt(last.debtRatio), debtRatioTier, debtRatioTier==='success'?'Low leverage':debtRatioTier==='warning'?'Moderate':'High leverage') +
+      card('Debt-equity ratio', fmt(last.debtEquity), deTier, deTier==='success'?'Low gearing':deTier==='warning'?'Moderate':'High gearing') +
+      card('Interest cover', fmt(last.interestCover)+'x', covTier, covTier==='success'?'Comfortable':covTier==='warning'?'Thin cushion':'Coverage risk') +
+    '</div>' +
+    '<div class="cat-title">Profitability (latest year)</div><div class="cards">' +
+      card('Sales growth', pct(last.salesGrowth), growthTier, growthTier==='success'?'Growing':growthTier==='warning'?'Flat':'Declining') +
+      card('Net profit margin', pct(last.netMargin), marginTier, marginTier==='success'?'Strong':marginTier==='warning'?'Slim':'Weak') +
+    '</div>';
+
+  const tiers = [crTier, acidTier, debtRatioTier, deTier, covTier, marginTier, cccTier];
+  const danger = tiers.filter(t => t==='danger').length;
+  const warn = tiers.filter(t => t==='warning').length;
+  let overall, cls;
+  if (danger >= 2){ overall = 'High risk — recommend closer review before renewal'; cls = 'danger'; }
+  else if (danger === 1 || warn >= 3){ overall = 'Watch list — one or more flags need explanation'; cls = 'warning'; }
+  else { overall = 'Low risk — ratios within normal range'; cls = 'success'; }
+
+  // ---- Horizontal analysis ----
+  const isRows = [
+    ['Earnings', 'earnings'], ['Cost of earnings', 'cogs'], ['Gross profit', 'grossProfit'],
+    ['G&A expense', 'ga'], ['Finance cost', 'finance'], ['Depreciation', 'depr'],
+    ['Net operating profit', 'netOpProfit'], ['Other income', 'otherInc'], ['Taxation', 'tax'],
+    ['Family cost (expenses)', 'familyCost'], ['Net profit', 'netProfit'],
+  ];
+  const bsRows = [
+    ['Fixed assets', 'fixedAssets'], ['Current assets', 'currentAssets'], ['Total assets', 'totalAssets'],
+    ['Current liabilities', 'currentLiab'], ['Long-term loans', 'ltLoans'], ['Total liabilities', 'totalLiab'],
+    ['Net worth', 'netWorth'],
+  ];
+  function horizontalTable(rows, subtotalKeys){
+    let html = '<table class="analysis"><tr><th class="lbl">Line item</th>' + YEARS.map(y=>'<th colspan="2">'+y+'</th>').join('') + '</tr>';
+    rows.forEach(([label, key]) => {
+      const isSub = subtotalKeys.includes(key);
+      html += '<tr' + (isSub ? ' class="subtotal"' : '') + '><td class="label">' + label + '</td>';
+      Y.forEach((y, i) => {
+        html += '<td>' + money(y[key]) + '</td>';
+        if (i === 0){ html += '<td>—</td>'; }
+        else {
+          const prior = Y[i-1][key];
+          const change = prior ? (y[key]-prior)/Math.abs(prior) : NaN;
+          html += deltaSpan(change);
+        }
+      });
+      html += '</tr>';
+    });
+    html += '</table>';
+    return html;
+  }
+  const horizontalIS = horizontalTable(isRows, ['grossProfit','netOpProfit','netProfit']);
+  const horizontalBS = horizontalTable(bsRows, ['totalAssets','totalLiab','netWorth']);
+
+  // ---- Vertical analysis ----
+  function verticalTable(rows, baseKey, subtotalKeys){
+    let html = '<table class="analysis"><tr><th class="lbl">Line item</th>' + YEARS.map(y=>'<th>'+y+'</th>').join('') + '</tr>';
+    rows.forEach(([label, key]) => {
+      const isSub = subtotalKeys.includes(key);
+      html += '<tr' + (isSub ? ' class="subtotal"' : '') + '><td class="label">' + label + '</td>';
+      Y.forEach(y => {
+        const base = y[baseKey];
+        const share = base ? y[key]/base : NaN;
+        html += '<td>' + pct(share) + '</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</table>';
+    return html;
+  }
+  const verticalIS = verticalTable(isRows, 'earnings', ['grossProfit','netOpProfit','netProfit']);
+  const verticalBS = verticalTable(bsRows, 'totalAssets', ['totalAssets','totalLiab','netWorth']);
+
+  // ---- Auto commentary ----
+  const notes = [];
+  const rev0 = Y[0].earnings, revN = Y[Y.length-1].earnings;
+  if (rev0 && revN){
+    notes.push('Revenue moved from GH¢' + money(rev0) + ' to GH¢' + money(revN) + ' across the period (' + pct((revN-rev0)/rev0) + ' cumulative).');
+  }
+  const margins = R.map(r => r.netMargin).filter(Number.isFinite);
+  if (margins.length >= 2){
+    const dir = margins[margins.length-1] > margins[0] ? 'improved' : 'compressed';
+    notes.push('Net profit margin ' + dir + ' from ' + pct(margins[0]) + ' to ' + pct(margins[margins.length-1]) + '.');
+  }
+  const crs = R.map(r => r.currentRatio).filter(Number.isFinite);
+  if (crs.length >= 2){
+    const dir = crs[crs.length-1] > crs[0] ? 'strengthened' : 'weakened';
+    notes.push('Liquidity (current ratio) ' + dir + ' from ' + fmt(crs[0]) + 'x to ' + fmt(crs[crs.length-1]) + 'x.');
+  }
+  const des = R.map(r => r.debtEquity).filter(Number.isFinite);
+  if (des.length >= 2){
+    const dir = des[des.length-1] > des[0] ? 'increased' : 'decreased';
+    notes.push('Gearing (debt-equity) ' + dir + ' from ' + fmt(des[0]) + 'x to ' + fmt(des[des.length-1]) + 'x.');
+  }
+  const bsShareFixed0 = Y[0].totalAssets ? Y[0].fixedAssets/Y[0].totalAssets : NaN;
+  const bsShareFixedN = Y[Y.length-1].totalAssets ? Y[Y.length-1].fixedAssets/Y[Y.length-1].totalAssets : NaN;
+  if (Number.isFinite(bsShareFixed0) && Number.isFinite(bsShareFixedN)){
+    notes.push('Fixed assets moved from ' + pct(bsShareFixed0) + ' to ' + pct(bsShareFixedN) + ' of the balance sheet — a shift toward ' + (bsShareFixedN>bsShareFixed0?'fixed':'current') + ' assets.');
+  }
+
+  document.getElementById('results').innerHTML =
+    cardsHtml +
+    '<div class="verdict '+cls+'">'+overall+'</div>' +
+    '<div class="cat-title" style="margin-top:28px;">Trend</div>' +
+    '<div class="charts">' +
+      '<div class="chart-box"><p>Revenue vs net profit</p><canvas id="chart1"></canvas></div>' +
+      '<div class="chart-box"><p>Assets, liabilities, equity</p><canvas id="chart2"></canvas></div>' +
+      '<div class="chart-box"><p>Liquidity trend</p><canvas id="chart3"></canvas></div>' +
+      '<div class="chart-box"><p>Profitability trend</p><canvas id="chart4"></canvas></div>' +
+    '</div>' +
+    '<ul class="commentary" style="margin-top:14px;">' + notes.map(n=>'<li>'+n+'</li>').join('') + '</ul>' +
+    '<div class="cat-title" style="margin-top:28px;">Horizontal analysis — income statement</div>' + horizontalIS +
+    '<div class="cat-title">Horizontal analysis — balance sheet</div>' + horizontalBS +
+    '<div class="cat-title">Vertical analysis — income statement (% of earnings)</div>' + verticalIS +
+    '<div class="cat-title">Vertical analysis — balance sheet (% of total assets)</div>' + verticalBS +
+    '<p class="note">Horizontal analysis shows year-on-year % change; vertical analysis shows each line as a share of earnings (income statement) or total assets (balance sheet), so shifts in structure are visible even when absolute values are trending together. Risk thresholds on the ratio cards are generic placeholders — swap in your credit policy\'s actual cutoffs. Auto-matching from uploaded Excel/CSV/PDF files is keyword-based — PDF extraction only works on text-based PDFs, not scanned images — confirm figures before relying on the output.</p>';
+
+  destroyCharts();
+  lineChart('chart1', YEARS, [
+    { label: 'Revenue', data: Y.map(y=>y.earnings), borderColor: '#0F6E56', backgroundColor: '#0F6E56', tension: 0.2 },
+    { label: 'Net profit', data: Y.map(y=>y.netProfit), borderColor: '#D85A30', backgroundColor: '#D85A30', tension: 0.2 },
+  ]);
+  lineChart('chart2', YEARS, [
+    { label: 'Total assets', data: Y.map(y=>y.totalAssets), borderColor: '#378ADD', backgroundColor: '#378ADD', tension: 0.2 },
+    { label: 'Total liabilities', data: Y.map(y=>y.totalLiab), borderColor: '#D85A30', backgroundColor: '#D85A30', tension: 0.2 },
+    { label: 'Net worth', data: Y.map(y=>y.netWorth), borderColor: '#0F6E56', backgroundColor: '#0F6E56', tension: 0.2 },
+  ]);
+  lineChart('chart3', YEARS, [
+    { label: 'Current ratio', data: R.map(r=>r.currentRatio), borderColor: '#534AB7', backgroundColor: '#534AB7', tension: 0.2 },
+    { label: 'Acid ratio', data: R.map(r=>r.acidRatio), borderColor: '#D4537E', backgroundColor: '#D4537E', tension: 0.2 },
+  ]);
+  lineChart('chart4', YEARS, [
+    { label: 'Net margin', data: R.map(r=>Number.isFinite(r.netMargin)?r.netMargin*100:null), borderColor: '#0F6E56', backgroundColor: '#0F6E56', tension: 0.2 },
+    { label: 'Sales growth %', data: R.map(r=>Number.isFinite(r.salesGrowth)?r.salesGrowth*100:null), borderColor: '#EF9F27', backgroundColor: '#EF9F27', tension: 0.2 },
+  ]);
+});
+</script>
+</body>
+</html>
